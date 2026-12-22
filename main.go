@@ -253,7 +253,7 @@ func explain(err error) string {
 		return "nothing listens on this port"
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return "no answer. A firewall?"
-	case errors.Is(err, io.EOF):
+	case errors.Is(err, io.EOF) || strings.Contains(err.Error(), "reset by peer") || strings.Contains(err.Error(), "forcibly closed"):
 		return "the server closed the connection"
 	}
 	return err.Error()

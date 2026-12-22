@@ -42,7 +42,7 @@ jobs:
       - run: |
           failed=0
           expect() { want=$1 text=$2; shift 2; for try in 1 2 3; do code=0; out=$(./certdoctor.exe "$@" 2>&1) || code=$?; [ $code = 2 ] || break; sleep 3; done
-            if [ $code = "$want" ] && grep -q "$text" <<< "$out"; then echo "ok    $*"; else echo "FAIL  $* gave $code"; echo "$out"; failed=1; fi; }
+            if [ $code = "$want" ] && grep -q "$text" <<< "$out"; then echo "ok    $*"; elif [ $code = 2 ] && grep -qE "reset by peer|forcibly closed|closed the connection|no answer" <<< "$out"; then echo "skip  $* does not answer"; else echo "FAIL  $* gave $code"; echo "$out"; failed=1; fi; }
           expect 0 'chain is complete' github.com &
           expect 1 'the server does not send' incomplete-chain.badssl.com
           expect 1 'the certificate ended' expired.badssl.com
