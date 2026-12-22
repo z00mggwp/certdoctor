@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod, cache: false}
+      - if: runner.os == 'Linux'
+        run: gofmt -d . && test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  # Sites that are broken on purpose. They belong to somebody else, so a release does not wait for them.
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run: {shell: bash}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod, cache: false}
+      - run: go build -o certdoctor.exe .
+      - run: |
+          failed=0
+          expect() { want=$1 text=$2; shift 2; for try in 1 2 3; do code=0; out=$(./certdoctor.exe "$@" 2>&1) || code=$?; [ $code = 2 ] || break; sleep 3; done
+            if [ $code = "$want" ] && grep -q "$text" <<< "$out"; then echo "ok    $*"; else echo "FAIL  $* gave $code"; echo "$out"; failed=1; fi; }
+          expect 0 'chain is complete' github.com &
+          expect 1 'the server does not send' incomplete-chain.badssl.com
+          expect 1 'the certificate ended' expired.badssl.com
+          expect 1 'one level only' wrong.host.badssl.com
+          expect 1 'signed by itself' self-signed.badssl.com
+          expect 1 'no public authority' untrusted-root.badssl.com
+          expect 0 'chain is complete' smtp.gmail.com:587 --starttls smtp
+          wait
+          exit $failed
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod, cache: false}
+      - run: |
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            export GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0
+            name=certdoctor-$GOOS-$GOARCH; [ "$GOOS" = windows ] && name=$name.exe
+            go build -trimpath -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" -o "dist/$name" . &
+          done
+          wait
+          cd dist && ls | wc -l | grep -qx 6 && chmod +x ./* && ./certdoctor-linux-amd64 --version && sha256sum -- * > SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "See the README for how to use it."
+        env:
+          GH_TOKEN: ${{ github.token }}
