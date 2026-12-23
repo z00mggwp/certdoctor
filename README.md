@@ -15,6 +15,13 @@ PROBLEM  the server does not send "R11"
          Fix: use the file with the whole chain (fullchain.pem with Let's Encrypt), not only your certificate. Or: certdoctor example.com --save fullchain.pem
 ```
 
+With [Scoop](https://scoop.sh):
+
+```
+scoop bucket add z00 https://github.com/z00mggwp/scoop-bucket
+scoop install z00/certdoctor
+```
+
 ## Install
 
 Download the file for your system from [Releases](https://github.com/z00mggwp/certdoctor/releases/latest). It is one program without dependencies. On Linux:
